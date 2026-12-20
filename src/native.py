@@ -91,7 +91,7 @@ def serve_client(peer):
 
 def main():
     if len(sys.argv) < 3 or sys.argv[2] != EXTENSION:
-        raise SystemExit("Launch through Zen Tab Bridge.")
+        raise SystemExit("Launch through MCP Tab Bridge.")
     os.umask(0o077)
     with (
         open(BASE / "tab-bridge.lock", "a") as lock,

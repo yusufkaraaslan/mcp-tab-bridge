@@ -163,7 +163,7 @@ test("Pause stops pending creates and new opens, and only the popup can resume",
   await b.runtime.onMessage.fire({op: "resume"}, {id: "test-id", url: b.runtime.getURL("popup.html")});
   assert.equal((await c.dispatch({op: "status"})).background_enabled, true);
   b.windows.getAll = async () => [{id: 1, incognito: true}];
-  await assert.rejects(c.dispatch(open), /regular Zen/);
+  await assert.rejects(c.dispatch(open), /regular browser/);
 });
 
 async function pendingClose() {

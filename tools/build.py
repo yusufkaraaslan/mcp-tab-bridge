@@ -20,7 +20,7 @@ FILES = (
 
 def build():
     version = json.loads((EXT / "manifest.json").read_text())["version"]
-    out = ROOT / "dist" / f"zen-tab-bridge-{version}-unsigned.zip"
+    out = ROOT / "dist" / f"mcp-tab-bridge-{version}-unsigned.zip"
     out.parent.mkdir(exist_ok=True)
     if {p.name for p in EXT.iterdir()} != set(FILES):
         raise ValueError("Unexpected extension files")

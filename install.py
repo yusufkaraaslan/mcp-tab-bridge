@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Install the local Zen MCP integration for the current Linux user only."""
+"""Install the MCP Tab Bridge for Zen or Firefox for the current Linux user only."""
 
+import argparse
 import json
 import os
 import shutil
@@ -12,17 +13,16 @@ from pathlib import Path
 
 import tomllib
 
-APP = "app.zen_browser.zen"
+from src.bridge import APPS, LABELS, host_dir
+from src.native import EXTENSION
+
 ROOT = Path(__file__).resolve().parent
 HOME = Path.home()
 CODEX = Path(os.environ.get("CODEX_HOME", HOME / ".codex")).expanduser()
-APPHOME = HOME / ".var/app" / APP
-BASE = APPHOME / "data/zen-mcp"
-CLIENT = HOME / ".local/share/zen-mcp"
-MANIFEST = APPHOME / ".mozilla/native-messaging-hosts/org.zen_tab_bridge.host.json"
+CLIENT = HOME / ".local/share/mcp-tab-bridge"
 CONF = CODEX / "config.toml"
 AGENTS = CODEX / "AGENTS.md"
-NAME = "zen"
+HOST = "org.zen_tab_bridge.host"
 PERSIST = ".mozilla/native-messaging-hosts"
 
 
@@ -42,36 +42,48 @@ def write(p, text, mode=0o600):
     os.replace(f.name, p)
 
 
-def preflight():
+def manifest_path(browser):
+    return HOME / ".var/app" / APPS[browser] / PERSIST / (HOST + ".json")
+
+
+def preflight(browser):
+    app = APPS[browser]
+    base = host_dir(HOME, browser)
+    manifest = manifest_path(browser)
     if os.getuid() == 0 or sys.platform != "linux":
         raise SystemExit("Run as a regular Linux user.")
     for command in ["flatpak", "codex"]:
         if not shutil.which(command):
             raise SystemExit("Install " + command + " first.")
-    if len(os.fsencode(BASE / "tab-bridge.sock")) > 107:
+    if len(os.fsencode(base / "tab-bridge.sock")) > 107:
         raise SystemExit("Home path is too long for the native socket.")
-    subprocess.run(["flatpak", "info", APP], stdout=subprocess.DEVNULL, check=True)
+    subprocess.run(["flatpak", "info", app], stdout=subprocess.DEVNULL, check=True)
     subprocess.run(
         [
             "flatpak",
             "run",
             "--command=/usr/bin/python3",
-            APP,
+            app,
             "-c",
             "import socket,fcntl,struct",
         ],
         check=True,
     )
-    if MANIFEST.exists() and json.loads(get(MANIFEST)).get("path") != str(
-        BASE / "native.py"
+    if manifest.exists() and json.loads(get(manifest)).get("path") != str(
+        base / "native.py"
     ):
         raise SystemExit(
-            "A different Zen Tab Bridge native host is installed. Leaving it unchanged."
+            "A different MCP Tab Bridge native host is installed. Leaving it unchanged."
         )
-    servers = tomllib.loads(get(CONF)).get("mcp_servers", {})
-    if NAME in servers and servers[NAME].get("args") != [str(CLIENT / "zen.py")]:
-        raise SystemExit("A different zen server is registered. Leaving it unchanged.")
-    for f in [AGENTS, CONF, CLIENT, BASE, MANIFEST]:
+    for f in [
+        AGENTS,
+        CONF,
+        CLIENT,
+        CLIENT / "bridge.py",
+        base,
+        base / "native.py",
+        manifest,
+    ]:
         if f.is_symlink():
             raise SystemExit(
                 f"Shared config is symlinked. Inspect {f} before installation."
@@ -80,7 +92,7 @@ def preflight():
         print("Global AGENTS.override.md takes priority over AGENTS.md on this device.")
 
 
-def interpreter():
+def ensure_interpreter():
     # Keep the bridge and its dependencies independent of system Python packages.
     CLIENT.mkdir(mode=0o700, parents=True, exist_ok=True)
     venv = CLIENT / "venv"
@@ -106,67 +118,101 @@ def interpreter():
     subprocess.run(
         [str(python), "-I", "-c", "from mcp.server.fastmcp import FastMCP"], check=True
     )
-    return str(python)
 
 
-def configure(cfg, python):
+def client_args(browser):
+    return [str(CLIENT / "bridge.py"), "--browser", browser]
+
+
+def recognized(server, browser):
+    args = server.get("args")
+    return args == client_args(browser) or (
+        browser == "zen" and args == [str(HOME / ".local/share/zen-mcp/zen.py")]
+    )
+
+
+def configure(cfg, python, browser="zen"):
     data = tomllib.loads(cfg)
-    server = data.get("mcp_servers", {}).get(NAME)
+    server = data.get("mcp_servers", {}).get(browser)
+    header = f"[mcp_servers.{browser}]"
+    fields = {"command": python, "args": client_args(browser)}
     if server is None:
         return (
             cfg
-            + "\n[mcp_servers.zen]\ncommand = "
-            + json.dumps(python)
-            + "\nargs = ["
-            + json.dumps(str(CLIENT / "zen.py"))
-            + "]\n"
+            + "\n"
+            + header
+            + "\n"
+            + "".join(f"{k} = {json.dumps(v)}\n" for k, v in fields.items())
         )
-    if server.get("args") != [str(CLIENT / "zen.py")]:
-        raise SystemExit("A different zen server is registered.")
-    if server.get("command") == python:
+    if not recognized(server, browser):
+        raise SystemExit(
+            f"A different {browser} server is registered. Leaving it unchanged."
+        )
+    if all(server.get(k) == v for k, v in fields.items()):
         return cfg
-    # Only migrate the command of an existing, recognized bridge registration.
+    # Only change the command and arguments of a recognized registration.
     lines = cfg.splitlines(keepends=True)
     active = False
     for i, line in enumerate(lines):
         if line.lstrip().startswith("["):
-            active = line.split("#", 1)[0].strip() == "[mcp_servers.zen]"
-        if active and line.partition("=")[0].strip() == "command":
-            lines[i] = "command = " + json.dumps(python) + "\n"
-            new = "".join(lines)
-            server["command"] = python
-            if tomllib.loads(new) == data:
-                return new
-            break
-    raise SystemExit("Cannot safely update the existing zen command.")
+            active = line.split("#", 1)[0].strip() == header
+        key = line.partition("=")[0].strip()
+        if active and key in fields:
+            lines[i] = f"{key} = {json.dumps(fields[key])}\n"
+    new = "".join(lines)
+    server.update(fields)
+    if tomllib.loads(new) != data:
+        raise SystemExit(f"Cannot safely update the existing {browser} configuration.")
+    return new
 
 
-def install():
-    preflight()
-    python = interpreter()
-    BASE.mkdir(mode=0o700, parents=True, exist_ok=True)
-    BASE.chmod(0o700)
-    CLIENT.mkdir(mode=0o700, parents=True, exist_ok=True)
-    write(CLIENT / "zen.py", (ROOT / "src/zen.py").read_text(), 0o700)
-    write(BASE / "native.py", (ROOT / "src/native.py").read_text(), 0o700)
+def install_host(browser):
+    base = host_dir(HOME, browser)
+    base.mkdir(mode=0o700, parents=True, exist_ok=True)
+    base.chmod(0o700)
+    write(base / "native.py", (ROOT / "src/native.py").read_text(), 0o700)
     manifest = dict(
-        name="org.zen_tab_bridge.host",
-        description="Zen background tab connector",
+        name=HOST,
+        description=f"MCP Tab Bridge for {LABELS[browser]}",
         type="stdio",
-        path=str(BASE / "native.py"),
-        allowed_extensions=["zen-tab-bridge@zen-tab-bridge.local"],
+        path=str(base / "native.py"),
+        allowed_extensions=[EXTENSION],
     )
-    write(MANIFEST, json.dumps(manifest, indent=2) + "\n")
+    write(manifest_path(browser), json.dumps(manifest, indent=2) + "\n")
     subprocess.run(
-        ["flatpak", "override", "--user", "--persist=" + PERSIST, APP], check=True
+        ["flatpak", "override", "--user", "--persist=" + PERSIST, APPS[browser]],
+        check=True,
     )
+
+
+def install(browser="zen"):
+    targets = list(APPS) if browser == "both" else [browser]
     cfg = get(CONF)
-    new = configure(cfg, python)
-    tomllib.loads(new)
-    write(CONF, new, stat.S_IMODE(CONF.stat().st_mode) if CONF.exists() else 0o600)
+    python = str(CLIENT / "venv/bin/python")
+    for name in targets:
+        preflight(name)
+        cfg = configure(cfg, python, name)
+    servers = tomllib.loads(cfg)["mcp_servers"]
+    ensure_interpreter()
+    write(CLIENT / "bridge.py", (ROOT / "src/bridge.py").read_text(), 0o700)
+    for name in targets:
+        install_host(name)
+    write(CONF, cfg, stat.S_IMODE(CONF.stat().st_mode) if CONF.exists() else 0o600)
     old = get(AGENTS)
     start, end = "<!-- zen-mcp:start -->", "<!-- zen-mcp:end -->"
-    guidance = get(ROOT / "guidance.md").strip()
+    default = "zen" if recognized(servers.get("zen", {}), "zen") else "firefox"
+    guidance = (
+        (ROOT / "guidance.md")
+        .read_text()
+        .strip()
+        .format(
+            label=LABELS[default],
+            server=default,
+            visible_links=" Prefer a Little Zen window for visible links."
+            if default == "zen"
+            else "",
+        )
+    )
     if start in old and end in old:
         updated = old[: old.index(start)] + guidance + old[old.index(end) + len(end) :]
     else:
@@ -176,11 +222,15 @@ def install():
         updated,
         stat.S_IMODE(AGENTS.stat().st_mode) if AGENTS.exists() else 0o600,
     )
-    print(
-        "Registered Zen. On first setup, quit and reopen Zen. Load Zen Tab Bridge 0.3.0. Start a new Codex session."
-    )
-    print("Check with", python, CLIENT / "zen.py", "status")
+    for name in targets:
+        print(
+            f"Registered {LABELS[name]}. On first setup, restart the browser and load MCP Tab Bridge 0.4.0."
+        )
+        print("Check with", python, *client_args(name), "status")
+    print("Start a new Codex session.")
 
 
 if __name__ == "__main__":
-    install()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--browser", choices=[*APPS, "both"], default="zen")
+    install(parser.parse_args().browser)

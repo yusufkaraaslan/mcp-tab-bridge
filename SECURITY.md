@@ -2,7 +2,7 @@
 
 ## Responsible disclosure
 
-Please use [GitHub private vulnerability reporting](https://github.com/yusufkaraaslan/zen-tab-bridge/security/advisories/new) to report a security issue. Include the version, installation method, impact and a minimal test on a disposable page. Leave out any real account details, credentials, URLs containing tokens, browsing data, private screenshots or unredacted logs. Please keep sensitive details out of public issues.
+Please use [GitHub private vulnerability reporting](https://github.com/yusufkaraaslan/mcp-tab-bridge/security/advisories/new) to report a security issue. Include the version, installation method, impact and a minimal test on a disposable page. Leave out any real account details, credentials, URLs containing tokens, browsing data, private screenshots or unredacted logs. Please keep sensitive details out of public issues.
 
 ## Trust model
 

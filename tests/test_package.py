@@ -9,7 +9,7 @@ from unittest.mock import patch
 import tomllib
 
 import install
-from src import native, zen
+from src import bridge, native
 from tools.build import FILES, ROOT, build
 
 
@@ -36,7 +36,7 @@ class Package(unittest.TestCase):
             self.assertIn("connect-src 'none'", m["content_security_policy"])
 
     def test_upgrading_the_interpreter_preserves_other_commands(self):
-        command = json.dumps(str(install.CLIENT / "zen.py"))
+        command = json.dumps(str(install.HOME / ".local/share/zen-mcp/zen.py"))
         other = '[mcp_servers.other]\ncommand = "leave-alone"\n'
         cfg = (
             '[mcp_servers.zen]\ncommand = "python3"\nargs = [' + command + "]\n" + other
@@ -48,14 +48,37 @@ class Package(unittest.TestCase):
         )
         self.assertEqual(upgraded, install.configure(upgraded, "isolated-python"))
 
+    def test_refuse_unrelated_servers(self):
+        for name in bridge.APPS:
+            with self.assertRaises(SystemExit):
+                install.configure(
+                    f'[mcp_servers.{name}]\ncommand = "other"\n', "python", name
+                )
+
+    def test_firefox_launch_when_zen_is_default(self):
+        with (
+            patch.object(bridge, "BROWSER", "firefox"),
+            patch.object(bridge.shutil, "which", return_value="xdg-settings"),
+            patch.object(bridge.subprocess, "run") as default,
+            patch.object(bridge.subprocess, "Popen") as proc,
+        ):
+            default.return_value.stdout = "app.zen_browser.zen.desktop"
+            bridge.open_link("https://example.org")
+            self.assertEqual(
+                proc.call_args.args[0],
+                ["flatpak", "run", "org.mozilla.firefox", "https://example.org"],
+            )
+
     def test_install_preserves_other_settings(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             config = root / "config.toml"
             agents = root / "AGENTS.md"
-            native_dir = root / "data"
-            manifest = root / "manifests/org.zen_tab_bridge.host.json"
-            manifest.parent.mkdir()
+            native_dir = bridge.host_dir(root, "zen")
+            manifest = (
+                root
+                / ".var/app/app.zen_browser.zen/.mozilla/native-messaging-hosts/org.zen_tab_bridge.host.json"
+            )
             config.write_text('[mcp_servers.other]\ncommand="other"\n')
             agents.write_text(
                 "Before\n<!-- zen-mcp:start -->\nold\n<!-- zen-mcp:end -->\nAfter\n"
@@ -66,24 +89,28 @@ class Package(unittest.TestCase):
                     CODEX=root,
                     CONF=config,
                     AGENTS=agents,
-                    MANIFEST=manifest,
-                    BASE=native_dir,
+                    HOME=root,
                     CLIENT=root / "local",
                 ),
                 patch.object(install.shutil, "which", return_value="mock"),
                 patch.object(install.subprocess, "run") as run,
-                patch.object(install, "interpreter", return_value="/usr/bin/python3"),
+                patch.object(install, "ensure_interpreter"),
                 patch.object(install.os, "getuid", return_value=1000),
             ):
-                install.install()
+                install.install("firefox")
+                self.assertIn("use the firefox MCP", agents.read_text())
+                self.assertNotIn("Little Zen", agents.read_text())
+                self.assertFalse(manifest.exists())
+                install.install("both")
+                self.assertIn("use the zen MCP", agents.read_text())
                 once = (config.read_bytes(), agents.read_bytes())
-                install.install()
+                install.install("both")
                 self.assertEqual(once, (config.read_bytes(), agents.read_bytes()))
                 self.assertIn("Before", agents.read_text())
                 self.assertTrue(agents.read_text().endswith("After\n"))
                 self.assertEqual(
                     set(tomllib.loads(config.read_text())["mcp_servers"]),
-                    {"zen", "other"},
+                    {"zen", "firefox", "other"},
                 )
                 self.assertEqual(
                     json.loads(manifest.read_text())["allowed_extensions"],
@@ -91,7 +118,29 @@ class Package(unittest.TestCase):
                 )
                 self.assertEqual(native_dir.stat().st_mode & 0o777, 0o700)
                 self.assertTrue(os.access(native_dir / "native.py", os.X_OK))
-                self.assertTrue(run.called)
+                for browser, app in bridge.APPS.items():
+                    entry = tomllib.loads(config.read_text())["mcp_servers"][browser]
+                    self.assertEqual(
+                        entry["args"],
+                        [str(root / "local/bridge.py"), "--browser", browser],
+                    )
+                    host = json.loads(install.manifest_path(browser).read_text())
+                    self.assertEqual(
+                        host["path"], str(bridge.host_dir(root, browser) / "native.py")
+                    )
+                    run.assert_any_call(
+                        [
+                            "flatpak",
+                            "override",
+                            "--user",
+                            "--persist=" + install.PERSIST,
+                            app,
+                        ],
+                        check=True,
+                    )
+                self.assertNotEqual(
+                    bridge.host_dir(root, "zen"), bridge.host_dir(root, "firefox")
+                )
                 manifest.write_text('{"path": "/unrelated"}')
                 with self.assertRaises(SystemExit):
                     install.install()
@@ -145,24 +194,26 @@ class Protocol(unittest.TestCase):
 
     def test_read_waits_only_for_known_transient_page_states(self):
         transient = ValueError("Page unavailable. Wait for an HTTP(S) page.")
-        with patch.object(zen, "request", side_effect=[transient, {"ok": True}]) as req:
-            self.assertEqual(zen.read("agent"), {"ok": True})
+        with patch.object(
+            bridge, "request", side_effect=[transient, {"ok": True}]
+        ) as req:
+            self.assertEqual(bridge.read("agent"), {"ok": True})
             self.assertEqual(req.call_count, 2)
         with patch.object(
-            zen, "request", side_effect=ValueError("Page no longer shared.")
+            bridge, "request", side_effect=ValueError("Page no longer shared.")
         ) as req:
             with self.assertRaises(ValueError):
-                zen.read("agent")
+                bridge.read("agent")
             self.assertEqual(req.call_count, 1)
-        with patch.object(zen, "request", side_effect=transient) as req:
+        with patch.object(bridge, "request", side_effect=transient) as req:
             with self.assertRaises(ValueError):
-                zen.act("agent", "doc", "ref", "click")
+                bridge.act("agent", "doc", "ref", "click")
             self.assertEqual(req.call_count, 1)
 
     def test_links(self):
         with (
-            patch.object(zen.subprocess, "Popen") as proc,
-            patch.object(zen.shutil, "which", return_value=None),
+            patch.object(bridge.subprocess, "Popen") as proc,
+            patch.object(bridge.shutil, "which", return_value=None),
         ):
             for url in [
                 "file:///tmp/test",
@@ -172,9 +223,9 @@ class Protocol(unittest.TestCase):
                 "https://example.org/a b",
             ]:
                 with self.assertRaises(ValueError):
-                    zen.open_link(url)
+                    bridge.open_link(url)
             proc.assert_not_called()
-            self.assertTrue(zen.open_link("https://example.org")["requested"])
+            self.assertTrue(bridge.open_link("https://example.org")["requested"])
             self.assertEqual(
                 proc.call_args.args[0],
                 ["flatpak", "run", "app.zen_browser.zen", "https://example.org"],

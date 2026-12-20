@@ -33,6 +33,13 @@ done
 [[ -S "$XDG_RUNTIME_DIR/$TEST_DISPLAY" ]] || { tail "$LAB/mutter.log"; exit 1; }
 mkdir "$LAB/profile" "$LAB/home"
 cp user.js "$LAB/profile/"
+export BRIDGE_BROWSER=zen
+app=app.zen_browser.zen
+if [[ ${2:-} == firefox ]]; then
+    [[ ${1:-} == --focus ]] || exit 2
+    export BRIDGE_BROWSER=firefox
+    app=org.mozilla.firefox
+fi
 if [[ ${1:-} == --focus ]]; then
     # The test driver normally makes background windows pretend to have focus.
     echo 'user_pref("focusmanager.testmode", false);' >> "$LAB/profile/user.js"
@@ -40,7 +47,7 @@ if [[ ${1:-} == --focus ]]; then
 fi
 env -u DISPLAY WAYLAND_DISPLAY="$TEST_DISPLAY" flatpak run --nosocket=x11 --nosocket=fallback-x11 \
     --socket=wayland --filesystem="$LAB" --env=HOME="$LAB/home" --env=MOZ_NO_REMOTE=1 --env=MOZ_ENABLE_WAYLAND=1 \
-    app.zen_browser.zen -no-remote -new-instance -profile "$LAB/profile" \
+    "$app" -no-remote -new-instance -profile "$LAB/profile" \
     --remote-debugging-port 0 >"$LAB/zen.log" 2>&1 &
 zen=$!
 for i in {1..200}; do
@@ -49,4 +56,4 @@ for i in {1..200}; do
 done
 [[ -s $LAB/profile/WebDriverBiDiServer.json ]] || { tail "$LAB/zen.log"; exit 1; }
 sleep 3
-python3 -u experiment.py || { tail -12 "$LAB/zen.log"; exit 1; }
+PYTHONPATH=../../src python3 -u experiment.py || { tail -12 "$LAB/zen.log"; exit 1; }

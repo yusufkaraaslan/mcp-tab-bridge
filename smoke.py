@@ -1,23 +1,20 @@
-"""Check only a new agent-created tab in the installed Zen bridge."""
+"""Check only a new agent-created tab in the installed bridge."""
 
 import argparse
 import asyncio
 import json
-import os
 import secrets
-import tomllib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 from threading import Thread
 from time import monotonic
 
-from mcp import ClientSession, StdioServerParameters
+from mcp import ClientSession
 from mcp.client.stdio import stdio_client
 
 
 async def check(call):
     nonce = secrets.token_hex(6)
-    html = f"""<!doctype html><meta charset="utf-8"><title>Zen Tab Bridge local check</title>
+    html = f"""<!doctype html><meta charset="utf-8"><title>MCP Tab Bridge local check</title>
     <h1>Agent test {nonce}</h1>
     <label>Test field <input id="field" autocomplete="off"></label>
     <button id="check">Run check</button><output id="result"></output>
@@ -53,7 +50,7 @@ async def check(call):
             tab = opened["tab"]
             try:
                 for action, label, value in [
-                    ("fill", "Test field", "Zen " + nonce),
+                    ("fill", "Test field", "MCP " + nonce),
                     ("click", "Run check", ""),
                 ]:
                     page = await call("read", tab=tab)
@@ -74,7 +71,7 @@ async def check(call):
                 page = await call("read", tab=tab)
                 if (
                     page["origin"] != origin
-                    or "Verified Zen " + nonce not in page["text"]
+                    or "Verified MCP " + nonce not in page["text"]
                 ):
                     raise ValueError("Verification failed")
                 print("PASS open, read, fill, click, verify", nonce)
@@ -83,7 +80,9 @@ async def check(call):
             if any(t["tab"] == tab for t in (await call("tabs"))["tabs"]):
                 raise ValueError("Tab still shared")
             if cleanup.get("deferred"):
-                print("PASS access ended. Switch away from Zen for deferred cleanup.")
+                print(
+                    "PASS access ended. Switch away from the browser for deferred cleanup."
+                )
             elif cleanup.get("closed"):
                 print("PASS closed only the new test tab")
             else:
@@ -92,12 +91,10 @@ async def check(call):
             server.shutdown()
 
 
-async def run(wait):
-    home = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
-    conf = tomllib.loads((home / "config.toml").read_text())["mcp_servers"]["zen"]
-    if conf.get("args") != [str(Path.home() / ".local/share/zen-mcp/zen.py")]:
-        raise SystemExit("Unexpected Zen MCP configuration.")
-    params = StdioServerParameters(command=conf["command"], args=conf["args"])
+async def run(wait, browser):
+    from verify import params_for
+
+    params = params_for(browser)
     async with stdio_client(params) as (r, w), ClientSession(r, w) as session:
         await session.initialize()
 
@@ -110,12 +107,16 @@ async def run(wait):
         deadline = monotonic() + wait
         while True:
             info = await call("status")
-            if info.get("connected") and info.get("version") == "0.3.0":
+            if (
+                info.get("browser") == browser
+                and info.get("connected")
+                and info.get("version") == "0.4.0"
+            ):
                 break
             if monotonic() >= deadline:
-                raise SystemExit("Load Zen Tab Bridge 0.3.0 in Zen first.")
+                raise SystemExit(f"Load MCP Tab Bridge 0.4.0 in {browser} first.")
             await asyncio.sleep(1)
-        print("Zen Tab Bridge", info["version"])
+        print("MCP Tab Bridge", info["version"])
         await call("tabs")
         if not info["background_enabled"]:
             raise SystemExit("Background access is paused.")
@@ -127,4 +128,6 @@ if __name__ == "__main__":
     parser.add_argument(
         "--wait", type=int, default=0, help="Seconds to wait for the new add-on"
     )
-    asyncio.run(run(parser.parse_args().wait))
+    parser.add_argument("--browser", choices=["zen", "firefox"], default="zen")
+    args = parser.parse_args()
+    asyncio.run(run(args.wait, args.browser))

@@ -1,11 +1,13 @@
 import asyncio
 import json
 import os
+import runpy
 import shutil
 import subprocess
 import sys
 import time
 
+from bridge import host_dir
 from fixture import fixture
 from keys import send
 from probe import Driver, lab
@@ -13,7 +15,7 @@ from probe import Driver, lab
 
 def main(d):
     home = lab / "home"
-    base = lab / "bridge"
+    base = host_dir(home, os.environ.get("BRIDGE_BROWSER", "zen"))
     shutil.copytree("../../src", base)
     manifest = home / ".mozilla/native-messaging-hosts"
     manifest.mkdir(exist_ok=True, parents=True)
@@ -22,13 +24,13 @@ def main(d):
             dict(
                 name="org.zen_tab_bridge.host",
                 path=str(base / "native.py"),
-                description="Zen tab bridge",
+                description="MCP Tab Bridge",
                 type="stdio",
                 allowed_extensions=["zen-tab-bridge@zen-tab-bridge.local"],
             )
         )
     )
-    shutil.copy("../../dist/zen-tab-bridge-0.3.0-unsigned.zip", lab / "test.xpi")
+    shutil.copy("../../dist/mcp-tab-bridge-0.4.0-unsigned.zip", lab / "test.xpi")
     print(
         d.call(
             "webExtension.install",
@@ -71,8 +73,12 @@ async def test(d, base, little, main, url):
 
     params = StdioServerParameters(
         command=os.environ.get("ZEN_TEST_PYTHON", sys.executable),
-        args=[str(base / "zen.py")],
-        env={"ZEN_MCP_SOCKET": str(base / "tab-bridge.sock")},
+        args=[
+            str(base / "bridge.py"),
+            "--browser",
+            os.environ.get("BRIDGE_BROWSER", "zen"),
+        ],
+        env={"HOME": str(lab / "home")},
     )
     async with stdio_client(params) as (r, w), ClientSession(r, w) as client:
         await client.initialize()
@@ -85,13 +91,17 @@ async def test(d, base, little, main, url):
                 return
             return json.loads(result.content[0].text)
 
-        assert (await call("status"))["background_enabled"]
+        state = await call("status")
+        assert state["browser"] == os.environ.get("BRIDGE_BROWSER", "zen")
+        assert state["background_enabled"]
         assert (await call("tabs"))["tabs"] == []
         if little is None:
             from focus import check_focus
 
-            return await check_focus(d, main, url, call)
-        import runpy
+            await check_focus(d, main, url, call)
+            if state["browser"] == "firefox":
+                await runpy.run_path("../../smoke.py")["check"](call)
+            return
 
         await runpy.run_path("../../smoke.py")["check"](call)
         await call("read", fail=True, tab="1")

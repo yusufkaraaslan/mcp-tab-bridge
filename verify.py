@@ -1,25 +1,29 @@
 """Check the registered MCP server without opening or reading any page."""
 
+import argparse
 import asyncio
 import json
-import os
-from pathlib import Path
 
 import tomllib
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
+from install import APPS, CLIENT, CONF, client_args
 
-async def verify():
-    home = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
-    conf = tomllib.loads((home / "config.toml").read_text())["mcp_servers"]["zen"]
-    expected = Path.home() / ".local/share/zen-mcp/zen.py"
-    if conf.get("args") != [str(expected)]:
-        raise SystemExit("Unexpected Zen command. Inspect the Codex config.")
+
+def params_for(browser):
+    conf = tomllib.loads(CONF.read_text())["mcp_servers"].get(browser, {})
+    expected = str(CLIENT / "venv/bin/python")
+    if conf.get("args") != client_args(browser) or conf.get("command") != expected:
+        raise SystemExit(
+            f"Missing or unexpected {browser} command. Inspect the Codex config."
+        )
+    return StdioServerParameters(command=expected, args=client_args(browser))
+
+
+async def verify(browser):
     async with (
-        stdio_client(
-            StdioServerParameters(command=conf["command"], args=conf["args"])
-        ) as (r, w),
+        stdio_client(params_for(browser)) as (r, w),
         ClientSession(r, w) as session,
     ):
         await session.initialize()
@@ -41,4 +45,6 @@ async def verify():
 
 
 if __name__ == "__main__":
-    asyncio.run(verify())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--browser", choices=APPS, default="zen")
+    asyncio.run(verify(parser.parse_args().browser))

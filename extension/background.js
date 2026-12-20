@@ -96,7 +96,7 @@ async function current(item) {
 }
 
 async function openTab(msg) {
-  if (paused) throw new Error("Background tabs paused. Resume in Zen Tab Bridge.");
+  if (paused) throw new Error("Background tabs paused. Resume in MCP Tab Bridge.");
   if (!["read", "control"].includes(msg.mode)) throw new Error("Invalid mode.");
   if (typeof msg.url !== "string" || msg.url.length > 4096 ||
       !/^https?:\/\//i.test(msg.url) || /[\s\\\x00-\x1f]/.test(msg.url))
@@ -107,7 +107,7 @@ async function openTab(msg) {
   const windows = await browser.windows.getAll({windowTypes: ["normal"]});
   const normal = windows.filter(w => !w.incognito);
   const win = normal.find(w => w.focused) || normal[0];
-  if (!win) throw new Error("Open a regular Zen window first.");
+  if (!win) throw new Error("Open a regular browser window first.");
   if (start !== generation || paused) throw new Error("Opening cancelled.");
   const tab = await browser.tabs.create({windowId: win.id, active: false, url: url.href});
   if (start !== generation || paused || tab.incognito || tab.active)
@@ -171,7 +171,7 @@ async function prepare(item, op) {
 // Removing even an inactive tab can blur the field being edited in Zen.
 // Keep no document port or usable handle while waiting for desktop focus to move.
 const closing = new Map();
-let outsideZen = false;
+let outsideBrowser = false;
 let focusTimer;
 
 function cancelClose(id) {
@@ -182,7 +182,7 @@ function cancelClose(id) {
 }
 
 async function finishClose(job) {
-  if (!outsideZen || closing.get(job.id) !== job) return false;
+  if (!outsideBrowser || closing.get(job.id) !== job) return false;
   let tab;
   try {
     tab = await browser.tabs.get(job.id);
@@ -196,7 +196,7 @@ async function finishClose(job) {
     cancelClose(job.id);
     return false;
   }
-  if (!outsideZen) return false;
+  if (!outsideBrowser) return false;
   cancelClose(job.id);
   await browser.tabs.remove(job.id);
   return true;
@@ -204,11 +204,11 @@ async function finishClose(job) {
 
 browser.windows.onFocusChanged.addListener(id => {
   clearTimeout(focusTimer);
-  outsideZen = false;
+  outsideBrowser = false;
   if (id !== browser.windows.WINDOW_ID_NONE) return;
   // Some window managers report NONE briefly when switching Zen windows.
   focusTimer = setTimeout(() => {
-    outsideZen = true;
+    outsideBrowser = true;
     for (const job of closing.values())
       finishClose(job).catch(() => { lastError = "Could not close a background tab."; });
   }, 400);

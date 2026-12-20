@@ -1,11 +1,12 @@
 {
-  "name": "zen-tab-bridge",
-  "version": "0.3.0",
+  "name": "mcp-tab-bridge",
+  "version": "0.4.0",
   "private": true,
   "scripts": {
     "lint": "web-ext lint -s extension --warnings-as-errors",
     "build": "python3 tools/build.py",
-    "test": "npm run lint && npm run build && node --test tests/background.test.js && python3 -m unittest discover -s tests -v && bash tests/desktop/run.sh --focus && bash tests/desktop/run.sh"
+    "test": "npm run lint && npm run build && node --test tests/background.test.js && python3 -m unittest discover -s tests -v && bash tests/desktop/run.sh --focus && bash tests/desktop/run.sh",
+    "test:firefox": "npm run build && bash tests/desktop/run.sh --focus firefox"
   },
   "devDependencies": {
     "web-ext": "10.10.0"

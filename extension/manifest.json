@@ -1,8 +1,9 @@
 {
   "manifest_version": 2,
-  "name": "Zen Tab Bridge",
-  "version": "0.3.0",
-  "description": "Allow local agents to work in their own background tabs. Existing tabs require manual sharing. Access expires after 15 minutes.",
+  "name": "MCP Tab Bridge",
+  "version": "0.4.0",
+  "description": "Connect local MCP agents to background tabs in Zen or Firefox. Existing tabs require manual sharing. Access expires after 15 minutes.",
+  "homepage_url": "https://github.com/yusufkaraaslan/mcp-tab-bridge",
   "browser_specific_settings": {
     "gecko": {
       "id": "zen-tab-bridge@zen-tab-bridge.local",
@@ -15,7 +16,7 @@
   "permissions": ["nativeMessaging", "storage", "http://*/*", "https://*/*"],
   "icons": {"48": "icon.svg", "96": "icon.svg"},
   "browser_action": {
-    "default_title": "Zen Tab Bridge",
+    "default_title": "MCP Tab Bridge",
     "default_icon": "icon.svg",
     "default_popup": "popup.html"
   },
