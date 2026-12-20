@@ -1,4 +1,4 @@
-"""Deterministic unlisted signing candidate. Only browser runtime files belong here."""
+"""Deterministic unsigned package for Mozilla review. Only browser runtime files belong here."""
 
 import hashlib
 import json

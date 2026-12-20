@@ -4,7 +4,7 @@ Let Codex work in background tabs using your existing Zen or Firefox session thr
 
 **0.4.0** · Linux · Zen or Firefox Flatpak · Python 3.11+ with venv · Codex CLI · [MIT](LICENSE)
 
-This independent project is experimental and unsigned. Read the [security model](SECURITY.md) before installing.
+This independent project is experimental. The [GitHub prerelease](https://github.com/yusufkaraaslan/mcp-tab-bridge/releases/tag/v0.4.0) includes an unsigned ZIP for temporary installation and its SHA-256 checksum. Read the [security model](SECURITY.md) before installing.
 
 Ask Codex to work in the background. The agent can open its own tab, use the site's existing login, read the page, work with supported controls and close the tab. Normal work needs no sharing shortcut. The browser chooses the default login context for new tabs. A login in another container may require a manual share.
 
@@ -23,9 +23,13 @@ Use a trusted copy of the repository. Install Codex CLI and a supported browser 
 The installer creates a dedicated Python environment with hash-pinned dependencies, registers each native host and updates the marked [browser instructions](guidance.md) in Codex AGENTS.md. When both are installed, Codex prefers Zen. Ask for Firefox explicitly to use its separate tools. Each browser has its own sign-ins, tabs, pause state and socket. Only one profile per browser can connect at a time. Install separately on each machine and keep profiles and credentials local.
 
 1. On first setup, quit and reopen the selected browser for the Flatpak override.
-2. Run `python3 tools/build.py`. Copy `dist/mcp-tab-bridge-0.4.0-unsigned.zip` to Downloads if needed.
-3. In each selected browser open `about:debugging#/runtime/this-firefox`. Remove any previous temporary copy, including Zen Tab Bridge. Choose **Load Temporary Add-on** and select the ZIP. Repeat after a full browser restart. For permanent installation see the [signing guide](SIGNING.md).
+2. Download the [unsigned ZIP](https://github.com/yusufkaraaslan/mcp-tab-bridge/releases/download/v0.4.0/mcp-tab-bridge-0.4.0-unsigned.zip) and [checksum](https://github.com/yusufkaraaslan/mcp-tab-bridge/releases/download/v0.4.0/mcp-tab-bridge-0.4.0-unsigned.zip.sha256). In the download directory run `sha256sum -c mcp-tab-bridge-0.4.0-unsigned.zip.sha256`. You can also build the ZIP from the v0.4.0 source with `python3 tools/build.py`. The output is in `dist/`.
+3. In each selected browser open `about:debugging#/runtime/this-firefox`. Remove any previous temporary copy, including Zen Tab Bridge. Choose **Load Temporary Add-on** and select the ZIP. Repeat after a full browser restart. For permanent installation, use a Mozilla-signed version once available. The [publishing guide](SIGNING.md) covers the maintainer workflow.
 4. Run the checks below and start a fresh Codex session. Try “Use Zen to check the heading of example.org in a new background tab and close it.” Substitute Firefox if appropriate.
+
+### Protected pages
+
+Firefox and Zen block extension access on certain sites, including addons.mozilla.org. A browser tab may open there even though the bridge cannot read or control it. Use the local smoke test below to verify setup. See [Mozilla’s restricted domains](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/Content_scripts#restricted_domains).
 
 ## How closing works
 
