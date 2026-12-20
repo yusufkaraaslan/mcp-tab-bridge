@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Zen Tab Bridge</title>
+  <link rel="stylesheet" href="popup.css">
+  <script src="popup.js" defer></script>
+</head>
+<body>
+  <header><img src="icon.svg" alt="" width="32" height="32"><strong>Zen Tab Bridge</strong><span id="count"></span></header>
+  <main>
+    <div class="eyebrow">THIS PAGE</div>
+    <h1 id="origin">Checking page…</h1>
+    <p id="note" aria-live="polite"></p>
+    <div id="options" hidden>
+      <button id="read">Share read-only</button>
+      <button id="control">Allow clicks and typing</button>
+    </div>
+    <button id="stop" hidden>Stop sharing this page</button>
+    <p id="automatic"></p>
+    <button id="resume" hidden>Resume background tabs</button>
+    <p id="error" role="alert" hidden></p>
+  </main>
+  <footer><span id="time">Expires in 15 minutes</span><button id="all">Stop all &amp; pause</button></footer>
+</body>
+</html>
